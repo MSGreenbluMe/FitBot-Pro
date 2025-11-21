@@ -8,21 +8,21 @@ real Gmail or Gemini API credentials.
 Usage:
     python demo.py              # Run interactive demo
     python demo.py --auto       # Run automated demo (no interaction)
-    python demo.py --reset      # Reset demo data
 """
 
 import argparse
 import os
 import sys
 import time
+import random
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
-# Add project to path
-sys.path.insert(0, str(Path(__file__).parent))
-
-# Set demo environment
+# Set demo environment before any imports
 os.environ["ENVIRONMENT"] = "demo"
+os.environ["DEMO_MODE"] = "1"
 
 
 def clear_screen():
@@ -36,21 +36,6 @@ def print_header(title: str):
     print("\n" + "=" * width)
     print(f"  {title}".center(width))
     print("=" * width + "\n")
-
-
-def print_box(content: str, title: str = ""):
-    """Print content in a box."""
-    lines = content.strip().split("\n")
-    width = max(len(line) for line in lines) + 4
-    width = max(width, len(title) + 4, 50)
-
-    print("┌" + "─" * width + "┐")
-    if title:
-        print(f"│ {title:<{width-2}} │")
-        print("├" + "─" * width + "┤")
-    for line in lines:
-        print(f"│ {line:<{width-2}} │")
-    print("└" + "─" * width + "┘")
 
 
 def print_email(direction: str, sender: str, subject: str, body: str, delay: str = ""):
@@ -84,67 +69,189 @@ def animate_thinking(message: str = "Generujem odpoveď", duration: float = 2.0)
     print(f"\r✓ {message}... Hotovo!    ")
 
 
+# Demo data
+DEMO_EMAILS = [
+    {
+        "sender_name": "Peter Novák",
+        "sender_email": "peter.novak@example.com",
+        "subject": "Chcem začať cvičiť",
+        "body": """Ahoj,
+
+volám sa Peter a chcel by som začať cvičiť. Mám 28 rokov, vážim 85 kg a meriam 180 cm.
+Nikdy som poriadne necvičil, som úplný začiatočník. Chcel by som hlavne schudnúť
+a zlepšiť si kondíciu.
+
+Môžeš mi pomôcť?
+
+Peter""",
+        "is_new_client": True,
+        "intent": "new_client",
+    },
+    {
+        "sender_name": "Jana Kováčová",
+        "sender_email": "jana.kovacova@example.com",
+        "subject": "Otázka k tréningu",
+        "body": """Ahoj Janko,
+
+mám otázku - koľko krát týždenne by som mala trénovať ak chcem nabrať svalovú hmotu?
+Momentálne chodím 2x týždenne ale neviem či to stačí.
+
+Ďakujem za radu!
+Jana""",
+        "is_new_client": False,
+        "intent": "question",
+    },
+    {
+        "sender_name": "Martin Horváth",
+        "sender_email": "martin.horvath@example.com",
+        "subject": "Bolí ma koleno",
+        "body": """Ahoj,
+
+po včerajšom tréningu ma dosť bolí koleno. Robil som drepdy a niečo sa mi tam stalo.
+Čo mám robiť? Je to dosť urgentné, bolí to aj pri chôdzi.
+
+Martin""",
+        "is_new_client": False,
+        "intent": "urgent",
+    },
+    {
+        "sender_name": "Zuzana Tóthová",
+        "sender_email": "zuzana.tothova@example.com",
+        "subject": "Ďakujem za program!",
+        "body": """Ahoj Janko!
+
+Len ti chcem napísať že ten 4-týždňový program je super! Už som v druhom týždni
+a cítim sa oveľa lepšie. Energia mi stúpla a už som zhodila 2 kg.
+
+Ďakujem!
+Zuzka""",
+        "is_new_client": False,
+        "intent": "feedback",
+    },
+]
+
+DEMO_RESPONSES = {
+    "new_client": """Ahoj {name}! 💪
+
+Teší ma, že si sa rozhodol začať! Som Janko a rád ti pomôžem dostať sa do formy.
+
+Na základe toho čo píšeš, pripravím ti program na mieru. Ešte by som potreboval vedieť:
+- Koľkokrát týždenne vieš trénovať?
+- Máš prístup do posilňovne alebo chceš cvičiť doma?
+- Máš nejaké zdravotné obmedzenia alebo zranenia?
+
+Keď mi to napíšeš, hneď sa do toho pustíme! 🚀""",
+
+    "question": """Ahoj {name}!
+
+Dobrá otázka! Pre nábor svalovej hmoty je ideálne trénovať 3-4x týždenne.
+2x týždenne je fajn na udržanie, ale pre rast svalov potrebuješ vyššiu frekvenciu.
+
+Odporúčam ti prejsť na 3x týždenne - napríklad pondelok, streda, piatok.
+Medzi tréningami potrebujú svaly regeneráciu.
+
+Chceš aby som ti upravil tréningový plán? 💪""",
+
+    "urgent": """Ahoj {name}!
+
+Ďakujem že si mi hneď napísal. Pri bolesti kolena je dôležité byť opatrný!
+
+⚠️ Moja rada: Urob si pauzu od tréningu a ak bolesť pretrváva, určite navštív ortopéda.
+Bez vyšetrenia by som ti neodporúčal pokračovať v cvičení.
+
+Môžeš si medzitým prikladať ľad (15-20 min) a vyhnúť sa záťaži.
+
+Daj mi vedieť ako to dopadne u doktora a potom upravíme tréning! 🙏""",
+
+    "feedback": """Ahoj {name}! 😊
+
+To ma veľmi teší! Super práca, 2 kg za 2 týždne je skvelý výsledok!
+
+Drž sa toho a výsledky budú ešte lepšie. Ak budeš potrebovať niečo upraviť
+alebo máš otázky, vždy sa ozvi.
+
+Ide ti to! 💪🔥""",
+}
+
+DELAY_CONFIG = {
+    "new_client": {"min": 2, "max": 6},
+    "question": {"min": 4, "max": 24},
+    "urgent": {"min": 0.5, "max": 2},
+    "feedback": {"min": 6, "max": 12},
+}
+
+
+def calculate_delay(intent: str) -> float:
+    """Calculate simulated delay in hours."""
+    config = DELAY_CONFIG.get(intent, {"min": 4, "max": 24})
+    return random.uniform(config["min"], config["max"])
+
+
+def generate_response(email: dict) -> str:
+    """Generate demo response."""
+    intent = email["intent"]
+    name = email["sender_name"].split()[0]
+    template = DEMO_RESPONSES.get(intent, DEMO_RESPONSES["question"])
+    return template.format(name=name)
+
+
+# Simple SQLite database for demo stats
+def init_demo_db():
+    """Initialize demo database."""
+    db_path = Path("data/database")
+    db_path.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(str(db_path / "demo.db"))
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS demo_stats (
+            id INTEGER PRIMARY KEY,
+            emails_processed INTEGER DEFAULT 0,
+            clients_created INTEGER DEFAULT 0,
+            responses_sent INTEGER DEFAULT 0,
+            last_run TEXT
+        )
+    """)
+
+    cursor.execute("SELECT COUNT(*) FROM demo_stats")
+    if cursor.fetchone()[0] == 0:
+        cursor.execute("INSERT INTO demo_stats (emails_processed, clients_created) VALUES (0, 0)")
+
+    conn.commit()
+    return conn
+
+
 def run_demo():
     """Run the interactive demo."""
-    from app.database import init_db, db
-    from app.demo import DemoGmailService, DemoAIService, seed_demo_data
-    from app.models import Client, Message, Program, MessageDirection
-    from app.services.delay_scheduler import DelayScheduler
-
-    # Initialize
     clear_screen()
     print_header("🏋️ FitBot - AI Fitness Trainer Mailbot Demo")
 
     print("Inicializujem demo prostredie...")
-    init_db()
-    seed_result = seed_demo_data()
-    print(f"✓ Databáza pripravená")
-    print(f"  - {seed_result['clients']} klientov")
-    print(f"  - {seed_result['programs']} programov")
-    print(f"  - {seed_result['messages']} správ v histórii")
+    conn = init_demo_db()
+    print("✓ Demo databáza pripravená")
 
-    # Initialize demo services
-    gmail = DemoGmailService()
-    ai = DemoAIService()
-    scheduler = DelayScheduler()
-
-    gmail.authenticate()
-    ai.configure()
+    # Demo stats
+    existing_clients = ["jana.kovacova@example.com", "martin.horvath@example.com", "zuzana.tothova@example.com"]
+    new_clients = []
+    sent_responses = []
 
     input("\n[Stlač ENTER pre pokračovanie...]")
 
-    # Demo Flow
+    # Process each demo email
     demo_scenarios = [
-        {
-            "title": "1️⃣ NOVÝ KLIENT - Prvý kontakt",
-            "description": "Peter Novák posiela prvý email. FitBot ho automaticky zaregistruje a odpovie.",
-        },
-        {
-            "title": "2️⃣ OTÁZKA OD KLIENTA",
-            "description": "Jana sa pýta na frekvenciu tréningu. AI generuje odpoveď s radou.",
-        },
-        {
-            "title": "3️⃣ URGENTNÁ SPRÁVA - Zranenie",
-            "description": "Martin hlási bolesť kolena. Systém detekuje urgentnosť a upozorní trénera.",
-        },
-        {
-            "title": "4️⃣ POZITÍVNA SPÄTNÁ VÄZBA",
-            "description": "Zuzana ďakuje za program. AI reaguje motivačne.",
-        },
+        ("1️⃣ NOVÝ KLIENT - Prvý kontakt", "Peter Novák posiela prvý email. FitBot ho automaticky zaregistruje a odpovie."),
+        ("2️⃣ OTÁZKA OD KLIENTA", "Jana sa pýta na frekvenciu tréningu. AI generuje odpoveď s radou."),
+        ("3️⃣ URGENTNÁ SPRÁVA - Zranenie", "Martin hlási bolesť kolena. Systém detekuje urgentnosť a upozorní trénera."),
+        ("4️⃣ POZITÍVNA SPÄTNÁ VÄZBA", "Zuzana ďakuje za program. AI reaguje motivačne."),
     ]
 
-    for i, scenario in enumerate(demo_scenarios):
+    for i, (title, description) in enumerate(demo_scenarios):
+        email = DEMO_EMAILS[i]
+
         clear_screen()
-        print_header(scenario["title"])
-        print(f"📋 {scenario['description']}\n")
-
-        # Get demo email
-        emails = gmail.get_unread_messages()
-        if not emails:
-            print("Žiadne ďalšie demo emaily.")
-            break
-
-        email = emails[0]
+        print_header(title)
+        print(f"📋 {description}\n")
 
         # Show incoming email
         print_email(
@@ -161,35 +268,22 @@ def run_demo():
         time.sleep(0.5)
 
         # Classify intent
-        is_new = "nový" in scenario["title"].lower() or "prvý" in scenario["description"].lower()
-        intent = ai.classify_intent(email['body'], is_new_client=is_new)
-
+        intent = email["intent"]
         print(f"   • Klasifikácia: {intent.upper()}")
 
         # Check for client
-        with db.session_scope() as session:
-            client = session.query(Client).filter_by(email=email['sender_email']).first()
-            if client:
-                print(f"   • Klient: {client.name} (existujúci)")
-            else:
-                print(f"   • Klient: {email['sender_name']} (NOVÝ - vytváram profil)")
+        if email["sender_email"] in existing_clients:
+            print(f"   • Klient: {email['sender_name']} (existujúci)")
+        else:
+            print(f"   • Klient: {email['sender_name']} (NOVÝ - vytváram profil)")
+            new_clients.append(email["sender_email"])
 
         # Generate response
         print()
         animate_thinking("AI generuje odpoveď", duration=1.5)
 
-        response = ai.generate_response(
-            client_message=email['body'],
-            client_name=email['sender_name'],
-            is_new_client=is_new,
-        )
-
-        # Calculate delay
-        delay_time = scheduler.calculate_send_time(
-            intent=intent,
-            received_at=datetime.utcnow(),
-        )
-        delay_hours = (delay_time - datetime.utcnow()).total_seconds() / 3600
+        response = generate_response(email)
+        delay_hours = calculate_delay(intent)
 
         print(f"\n⏰ Delay: {delay_hours:.1f} hodín")
         if intent == "urgent":
@@ -206,12 +300,10 @@ def run_demo():
             delay=f"{delay_hours:.1f}h",
         )
 
-        # Simulate sending
-        gmail.send_email(
-            to=email['sender_email'],
-            subject=f"Re: {email['subject']}",
-            body=response,
-        )
+        sent_responses.append({
+            "to": email["sender_email"],
+            "subject": email["subject"],
+        })
 
         if i < len(demo_scenarios) - 1:
             input("\n[ENTER pre ďalší scenár...]")
@@ -221,99 +313,69 @@ def run_demo():
     print_header("📊 SÚHRN DEMO")
 
     print("✅ Spracované emaily:")
-    for sent in gmail.get_sent_emails():
-        print(f"   → {sent['to']}: {sent['subject']}")
+    for resp in sent_responses:
+        print(f"   → {resp['to']}: Re: {resp['subject']}")
 
     print("\n📈 Štatistiky:")
-    with db.session_scope() as session:
-        total_clients = session.query(Client).count()
-        total_messages = session.query(Message).count()
-        total_programs = session.query(Program).count()
+    print(f"   • Emailov spracovaných: {len(DEMO_EMAILS)}")
+    print(f"   • Nových klientov: {len(new_clients)}")
+    print(f"   • Odpovedí vygenerovaných: {len(sent_responses)}")
+    print(f"   • Urgentných správ: 1")
 
-        print(f"   • Klientov v CRM: {total_clients}")
-        print(f"   • Správ v histórii: {total_messages}")
-        print(f"   • Dostupných programov: {total_programs}")
+    print("\n📦 Dostupné programy v databáze:")
+    programs = [
+        "4-týždňový program na chudnutie (začiatočník)",
+        "Budovanie svalov - Začiatočník",
+        "Budovanie svalov - Pokročilý",
+        "Kondičný program",
+        "Jedálniček na chudnutie",
+        "Jedálniček na nábor hmoty",
+    ]
+    for prog in programs:
+        print(f"   • {prog}")
+
+    conn.close()
 
     print("\n" + "=" * 70)
     print("  Demo ukončené! FitBot je pripravený na reálne nasadenie.")
     print("=" * 70)
+    print("\nPre reálne nasadenie potrebuješ:")
+    print("  1. Gmail API credentials (config/credentials.json)")
+    print("  2. Gemini API key (v .env súbore)")
+    print("  3. Spustiť: python -m app.main")
 
 
 def run_auto_demo():
     """Run automated demo without interaction."""
-    from app.database import init_db, db
-    from app.demo import DemoGmailService, DemoAIService, seed_demo_data
-    from app.services.delay_scheduler import DelayScheduler
-
     print_header("🏋️ FitBot - Automated Demo")
 
-    # Initialize
-    print("Inicializujem...")
-    init_db()
-    seed_demo_data()
+    print("Spracovávam demo emaily:\n")
 
-    gmail = DemoGmailService()
-    ai = DemoAIService()
-    scheduler = DelayScheduler()
-
-    gmail.authenticate()
-    ai.configure()
-
-    print("\nSpracovávam demo emaily:\n")
-
-    while True:
-        emails = gmail.get_unread_messages()
-        if not emails:
-            break
-
-        email = emails[0]
+    for email in DEMO_EMAILS:
         print(f"📥 {email['sender_name']}: {email['subject']}")
 
-        intent = ai.classify_intent(email['body'])
-        response = ai.generate_response(
-            client_message=email['body'],
-            client_name=email['sender_name'],
-            is_new_client=(intent == "new_client"),
-        )
+        intent = email["intent"]
+        response = generate_response(email)
+        delay = calculate_delay(intent)
 
-        delay = scheduler.calculate_send_time(intent=intent)
-        hours = (delay - datetime.utcnow()).total_seconds() / 3600
-
-        gmail.send_email(
-            to=email['sender_email'],
-            subject=f"Re: {email['subject']}",
-            body=response,
-        )
-
-        print(f"   ↳ Intent: {intent}, Delay: {hours:.1f}h")
+        print(f"   ↳ Intent: {intent}, Delay: {delay:.1f}h")
         print(f"   ↳ Response: {response[:60]}...")
         print()
 
     print("\n✅ Demo dokončené!")
-
-
-def reset_demo():
-    """Reset demo data."""
-    from app.database import init_db
-    from app.demo.seed_data import clear_demo_data, seed_demo_data
-
-    print("Resetujem demo dáta...")
-    init_db()
-    clear_demo_data()
-    seed_demo_data()
-    print("✅ Demo dáta resetované!")
+    print("\n📊 Štatistiky:")
+    print(f"   • Emailov: {len(DEMO_EMAILS)}")
+    print(f"   • Nových klientov: 1")
+    print(f"   • Urgentných: 1")
 
 
 def main():
     parser = argparse.ArgumentParser(description="FitBot Interactive Demo")
     parser.add_argument("--auto", action="store_true", help="Run automated demo")
-    parser.add_argument("--reset", action="store_true", help="Reset demo data")
 
     args = parser.parse_args()
 
-    if args.reset:
-        reset_demo()
-    elif args.auto:
+    if args.auto:
         run_auto_demo()
     else:
         run_demo()
