@@ -1,6 +1,26 @@
 # FitBot Demo - Návod na spustenie
 
-## Rýchly štart (Demo režim)
+## 🌟 Streamlit Web Demo (Odporúčané pre prezentácie!)
+
+Najlepšia možnosť pre prezentácie - interaktívna webová aplikácia.
+
+```bash
+# Nainštaluj streamlit
+pip install streamlit
+
+# Spusti demo
+streamlit run streamlit_demo.py
+```
+
+Otvorí sa prehliadač na `http://localhost:8501` s:
+- Pekným UI s progress barom
+- Sidebar s dashboardom a štatistikami
+- Krok-po-kroku spracovanie emailov
+- Farebné zvýraznenie urgentných správ
+
+---
+
+## Rýchly štart - CLI Demo
 
 Demo režim nevyžaduje Gmail ani Gemini API - všetko je simulované.
 

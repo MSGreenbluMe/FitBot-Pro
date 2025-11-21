@@ -20,6 +20,7 @@ apscheduler==3.10.4
 
 # Web (optional dashboard)
 flask==3.0.0
+streamlit==1.29.0
 
 # Utilities
 python-dateutil==2.8.2
