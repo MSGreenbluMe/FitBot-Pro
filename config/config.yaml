@@ -1,0 +1,78 @@
+# config/config.yaml
+# FitBot Configuration
+
+app:
+  name: "FitBot"
+  environment: "development"  # development | production
+  log_level: "INFO"
+
+email:
+  address: "trener@example.com"
+  poll_interval_minutes: 5
+  max_emails_per_poll: 20
+
+ai:
+  provider: "gemini"
+  model: "gemini-1.5-flash"  # gemini-1.5-pro for premium
+  temperature: 0.7
+  max_tokens: 2048
+
+trainer_personality:
+  name: "Janko"
+  tone: "friendly_professional"
+  emoji_usage: "moderate"  # none | minimal | moderate | high
+  max_response_words: 300
+  language: "sk"  # sk | cs | en
+
+delay_rules:
+  new_client:
+    min_hours: 2
+    max_hours: 6
+  question:
+    min_hours: 4
+    max_hours: 24
+  followup:
+    min_hours: 12
+    max_hours: 48
+  urgent:
+    min_hours: 0.5
+    max_hours: 2
+    alert_trainer: true
+
+  # Modifiers
+  weekend_multiplier: 1.5
+  evening_start_hour: 18  # after 18:00 = evening
+  evening_delay_until_hour: 8  # send next day at 8:00
+
+  # Urgent keywords
+  urgent_keywords:
+    - "urgent"
+    - "injury"
+    - "pain"
+    - "hurt"
+    - "emergency"
+    - "zranenie"
+    - "bolí"
+    - "nevoľno"
+    - "súrne"
+    - "pomoc"
+
+database:
+  type: "sqlite"  # sqlite | postgresql
+  path: "data/database/fitbot.db"
+  # For PostgreSQL:
+  # host: "localhost"
+  # port: 5432
+  # name: "fitbot"
+  # user: "fitbot_user"
+  # password: "${DB_PASSWORD}"  # from .env
+
+programs:
+  storage_path: "data/programs/"
+  supported_formats:
+    - "pdf"
+
+notifications:
+  trainer_email: "trener.personal@example.com"
+  enable_sms: false  # for urgent alerts
+  # sms_number: "+421..."

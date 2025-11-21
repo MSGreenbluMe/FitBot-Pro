@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  fitbot:
+    build: .
+    container_name: fitbot
+    volumes:
+      # Persist data
+      - ./data:/app/data
+      # Config files (including credentials)
+      - ./config:/app/config:ro
+      # Logs
+      - ./logs:/app/logs
+    environment:
+      - ENVIRONMENT=production
+    env_file:
+      - .env
+    restart: unless-stopped
+    # Uncomment to expose web dashboard
+    # ports:
+    #   - "5000:5000"
+
+    # Health check
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.database import db; db.engine.connect()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# Optional: PostgreSQL database
+#   postgres:
+#     image: postgres:15-alpine
+#     container_name: fitbot-db
+#     environment:
+#       POSTGRES_DB: fitbot
+#       POSTGRES_USER: fitbot_user
+#       POSTGRES_PASSWORD: ${DB_PASSWORD}
+#     volumes:
+#       - postgres_data:/var/lib/postgresql/data
+#     restart: unless-stopped
+
+# volumes:
+#   postgres_data:
